@@ -6,6 +6,7 @@ import SectionHeading from '../../components/common/SectionHeading.jsx';
 import NewsletterForm from '../../components/common/NewsletterForm.jsx';
 import ProductSection from '../../components/product/ProductSection.jsx';
 import ProductImage from '../../components/product/ProductImage.jsx';
+import PromoBanner from '../../components/promo/PromoBanner.jsx';
 import { Stars } from '../../components/product/Rating.jsx';
 import Button from '../../components/ui/Button.jsx';
 import ErrorState from '../../components/ui/ErrorState.jsx';
@@ -15,13 +16,16 @@ import * as catalogApi from '../../services/catalogApi.js';
 import * as engagementApi from '../../services/engagementApi.js';
 import { ROUTES } from '../../utils/constants.js';
 import Hero from '../../components/home/Hero.jsx';
+
 const HOME_LIMIT = 4;
 
+/** Always returns a real array, whatever the server sent (missing, null, an object, or an HTML page). */
+const asList = (value) => (Array.isArray(value) ? value : []);
 
 // ------------------------------------------------------------------ categories
 
 function CategoryTile({ category }) {
-  const hasImage = Boolean(category.image?.url);
+  const hasImage = Boolean(category?.image?.url);
 
   return (
     <Link to={ROUTES.category(category.slug)} className="group relative block aspect-[4/5] overflow-hidden rounded-2xl bg-charcoal">
@@ -35,7 +39,7 @@ function CategoryTile({ category }) {
         />
       ) : (
         <div aria-hidden="true" className="absolute inset-0 flex items-center justify-center">
-          <span className="font-serif text-8xl text-gold/25">{category.name.charAt(0)}</span>
+          <span className="font-serif text-8xl text-gold/25">{(category.name || '').charAt(0)}</span>
         </div>
       )}
       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink/85 to-transparent p-4 pt-14 sm:p-5">
@@ -50,7 +54,8 @@ function CategoryTile({ category }) {
 
 function Categories({ query }) {
   if (query.isError) return null; // the header menu already reports this problem
-  if (query.isSuccess && query.data.categories.length === 0) return null;
+  const categories = asList(query.data?.categories);
+  if (query.isSuccess && categories.length === 0) return null; // empty or unexpected answer: show nothing instead of crashing
 
   return (
     <section className="bg-[#161411] py-14 text-cream sm:py-20" aria-labelledby="categories-heading">
@@ -66,7 +71,7 @@ function Categories({ query }) {
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
           {query.isPending
             ? Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="aspect-[4/5] w-full rounded-2xl !bg-white/10" />)
-            : query.data.categories.map((c) => <CategoryTile key={c.id} category={c} />)}
+            : categories.map((c) => <CategoryTile key={c.id} category={c} />)}
         </div>
         <div className="mt-10 text-center">
           <Link
@@ -81,28 +86,7 @@ function Categories({ query }) {
   );
 }
 
-// ------------------------------------------------------------------ promo, lifestyle, benefits, reviews
-
-function PromoBanner({ saleCount }) {
-  if (!saleCount) return null;
-
-  return (
-    <section className="container-cz">
-      <div className="relative overflow-hidden rounded-3xl bg-charcoal px-6 py-12 text-center sm:px-12 sm:py-16">
-        <div aria-hidden="true" className="pointer-events-none absolute -left-16 -top-16 h-56 w-56 rounded-full border border-gold/20" />
-        <div aria-hidden="true" className="pointer-events-none absolute -bottom-20 -right-10 h-64 w-64 rounded-full border border-gold/20" />
-        <p className="relative text-xs uppercase tracking-[0.35em] text-gold">Limited offers</p>
-        <h2 className="relative mt-3 font-serif text-4xl text-white sm:text-5xl">Sparkle for less</h2>
-        <p className="relative mx-auto mt-3 max-w-md text-sm text-cream/75 sm:text-base">
-          {saleCount} {saleCount === 1 ? 'piece is' : 'pieces are'} on sale right now. Grab your favourites before they are gone.
-        </p>
-        <Button to={`${ROUTES.shop}?onSale=true`} size="lg" className="relative mt-7">
-          Shop the sale
-        </Button>
-      </div>
-    </section>
-  );
-}
+// ------------------------------------------------------------------ lifestyle, benefits, reviews
 
 const OCCASIONS = [
   { icon: Sparkles, title: 'Everyday elegance', text: 'Light, easy pieces that go from morning to evening.' },
@@ -111,7 +95,8 @@ const OCCASIONS = [
 ];
 
 function Lifestyle({ products }) {
-  const tiles = [0, 1, 2].map((i) => products[i]);
+  const list = asList(products);
+  const tiles = [0, 1, 2].map((i) => list[i]);
 
   const tile = (product, className) =>
     product ? (
@@ -203,14 +188,15 @@ function WhyChoose({ freeShippingThreshold, money }) {
 }
 
 function Reviews({ reviews }) {
-  if (!reviews || reviews.length === 0) return null; // never show made-up reviews
+  const list = asList(reviews).filter((review) => review?.product?.slug);
+  if (list.length === 0) return null; // never show made-up reviews
 
   return (
     <section className="bg-white py-16 sm:py-24">
       <div className="container-cz">
         <SectionHeading align="center" eyebrow="Kind words" title="Loved by our customers" />
         <div className="grid gap-6 md:grid-cols-3">
-          {reviews.slice(0, 3).map((review) => (
+          {list.slice(0, 3).map((review) => (
             <figure key={review.id} className="flex h-full flex-col rounded-2xl bg-cream p-6">
               <Stars value={review.rating} size={18} />
               <blockquote className="mt-4 line-clamp-6 flex-1 text-sm leading-relaxed text-charcoal/80">
@@ -280,21 +266,23 @@ export default function Home() {
   });
 
   const loading = home.isPending;
-  const data = home.data || {};
-  const featured = data.featured || [];
-  const bestSellers = data.bestSellers || [];
-  const newArrivals = data.newArrivals || [];
-  const trending = data.trending || [];
+  // The server's answer is only used if it really is an object; every list falls back to an empty array.
+  const data = home.data && typeof home.data === 'object' ? home.data : {};
+  const featured = asList(data.featured);
+  const bestSellers = asList(data.bestSellers);
+  const newArrivals = asList(data.newArrivals);
+  const trending = asList(data.trending);
+  const saleCount = Number.isFinite(sale.data) ? sale.data : 0;
 
-  const chat = whatsappLink('Hello Crystal Zone! I would like some help.');
+  const chat = whatsappLink?.('Hello Crystal Zone! I would like some help.');
 
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Organization',
-    name: settings.storeName,
+    name: settings?.storeName,
     url: window.location.origin,
-    telephone: settings.phone,
-    email: settings.email,
+    telephone: settings?.phone,
+    email: settings?.email,
   };
 
   return (
@@ -324,7 +312,7 @@ export default function Home() {
         </>
       )}
 
-      <PromoBanner saleCount={sale.data} />
+      <PromoBanner saleCount={saleCount} />
 
       {!home.isError && (
         <ProductSection
@@ -348,7 +336,7 @@ export default function Home() {
         />
       )}
 
-      <WhyChoose freeShippingThreshold={settings.freeShippingThreshold} money={money} />
+      <WhyChoose freeShippingThreshold={settings?.freeShippingThreshold} money={money} />
       <Reviews reviews={reviews.data} />
       <Newsletter />
       <WhatsAppCta link={chat} />
